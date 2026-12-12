@@ -20,7 +20,9 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "outils"))
+for _p in (HERE, os.path.join(HERE, "..", "..", "outils")):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 import collecte_nanoedge  # noqa: E402
 
 PROFILE = os.path.join(HERE, "profil_collecte.json")

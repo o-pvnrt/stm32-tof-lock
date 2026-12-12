@@ -9,7 +9,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 FW = os.path.join(ROOT, "NUCLEO_L476RG_TOF_TEMPLATE")
-sys.path.insert(0, os.path.join(ROOT, "..", "outils"))
+for _p in (os.path.join(ROOT, "tools"), os.path.join(ROOT, "..", "outils")):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 import collecte_coeur as cc  # noqa: E402
 
 fails = 0

@@ -17,7 +17,7 @@
 #define APP_MODE_NANOEDGE  1   /* Reconnaissance par la librairie NanoEdge générée                    */
 
 #ifndef APP_MODE
-#define APP_MODE           APP_MODE_NANOEDGE
+#define APP_MODE           APP_MODE_DATALOG
 #endif
 #if (APP_MODE != APP_MODE_DATALOG) && (APP_MODE != APP_MODE_NANOEDGE)
 #error APP_MODE doit valoir 0 (collecte) ou 1 (NanoEdge)

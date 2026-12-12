@@ -1,11 +1,17 @@
 {
   "nom": "Gestes (gabarit ToF)",
   "classes": [
-    "gauche",
-    "droite",
-    "haut",
-    "bas",
-    "pousser"
+    "PUSH",
+    "LEFT",
+    "RIGHT",
+    "UP",
+    "DOWN",
+    "CIRCLE_TO_THE_RIGHT",
+    "CIRCLE_TO_THE_LEFT",
+    "DIAGONAL_UPPER_RIGHT",
+    "DIAGONAL_UPPER_LEFT",
+    "DIAGONAL_DOWN_RIGHT",
+    "DIAGONAL_DOWN_LEFT"
   ],
   "longueur": 128,
   "affichage": {
@@ -26,11 +32,17 @@
   "dossier": ".",
   "attente": "En attente",
   "conseil": {
-    "gauche": "balayage de la droite vers la gauche, à 10–30 cm : la main entre dans le champ, le traverse et ressort. Varier la vitesse, la hauteur, la position et la main.",
-    "droite": "balayage de la gauche vers la droite : la main entre, traverse le champ et ressort.",
-    "haut": "balayage dans l'autre direction (vers le haut de la carte) : la main entre, traverse le champ et ressort.",
-    "bas": "balayage vers le bas de la carte : la main entre, traverse le champ et ressort.",
-    "pousser": "la main arrive au-dessus du capteur, descend vers lui puis remonte et ressort, sans se déplacer sur le côté."
+    "PUSH": "Move your hand above the sensor, push down toward it, then pull back up and exit without moving sideways.",
+    "LEFT": "Swipe from right to left at 10–30 cm: enter the field, cross it, and exit. Vary speed, height, position, and hand.",
+    "RIGHT": "Swipe from left to right at 10–30 cm: enter the field, cross it, and exit.",
+    "UP": "Swipe upward across the sensor: enter from the bottom, cross the field, and exit at the top.",
+    "DOWN": "Swipe downward across the sensor: enter from the top, cross the field, and exit at the bottom.",
+    "CIRCLE_TO_THE_RIGHT": "Trace a clockwise circle (to the right) above the sensor at 10–30 cm, then exit the field.",
+    "CIRCLE_TO_THE_LEFT": "Trace a counter-clockwise circle (to the left) above the sensor at 10–30 cm, then exit the field.",
+    "DIAGONAL_UPPER_RIGHT": "Swipe diagonally from bottom-left to top-right across the sensor, then exit.",
+    "DIAGONAL_UPPER_LEFT": "Swipe diagonally from bottom-right to top-left across the sensor, then exit.",
+    "DIAGONAL_DOWN_RIGHT": "Swipe diagonally from top-left to bottom-right across the sensor, then exit.",
+    "DIAGONAL_DOWN_LEFT": "Swipe diagonally from top-right to bottom-left across the sensor, then exit."
   },
   "import": "projet N-Class classification, capteur Generic avec 4 axes (32 points par axe) : un fichier par classe, en gardant les noms des fichiers.",
   "demo_signaux_par_s": 1
