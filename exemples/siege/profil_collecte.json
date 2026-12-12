@@ -1,0 +1,30 @@
+{
+  "nom": "Siège libre / occupé (gabarit ToF)",
+  "classes": [
+    "libre",
+    "occupe"
+  ],
+  "longueur": 512,
+  "affichage": {
+    "type": "grille",
+    "taille": 8,
+    "trames": 8,
+    "proche": "petit",
+    "fond": 100,
+    "mm_par_unite": 20,
+    "ecart_min": 6,
+    "miroir_gauche_droite": false,
+    "miroir_haut_bas": false
+  },
+  "valeur_max": 100,
+  "par_passe": 50,
+  "bauds": 115200,
+  "dossier": ".",
+  "attente": "",
+  "conseil": {
+    "libre": "siège LIBRE : lance la passe puis sors du champ, ou passe devant le siège SANS t'asseoir. Varie : chaise tournée, reculée, poussée sous la table, un sac ou une veste posés si cela doit compter comme libre, lumière allumée/éteinte.",
+    "occupe": "siège OCCUPÉ : assieds-toi et bouge comme en vrai : droit, penché sur la table, appuyé au dossier, de côté, en tapant au clavier. Faites des passes avec plusieurs personnes, de tailles différentes."
+  },
+  "import": "projet N-Class classification : importer libre.csv et occupe.csv, une classe par fichier, en gardant les noms libre et occupe (le firmware cherche la classe « occupe »).",
+  "demo_signaux_par_s": 1
+}

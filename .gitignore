@@ -1,0 +1,64 @@
+# STM32CubeIDE / Eclipse build outputs
+Debug/
+Release/
+build/
+cmake-build-*/
+
+# STM32CubeIDE / STM32CubeMX temporary & machine-specific IDE files
+# (Keep .project, .cproject, *.ioc, and linker scripts *.ld)
+.metadata/
+.settings/
+.mxproject
+*.launch
+RemoteSystemsTempFiles/
+st-link_gdbserver_log.txt
+
+# Compiled objects, firmware binaries, and auto-generated makefiles
+# (Note: *.a is not ignored so precompiled libraries like Src/libneai.a remain tracked)
+*.o
+*.d
+*.su
+*.cyclo
+*.obj
+*.elf
+*.bin
+*.hex
+*.srec
+*.map
+*.list
+*.axf
+*.out
+*.exe
+objects.list
+objects.mk
+sources.mk
+subdir.mk
+
+# Host C test build outputs (tests/Makefile)
+tests/test_host
+tests/build_ex/
+tests/build_pfc/
+tests/build_sen/
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Other editors / IDEs & temporary files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.bak
+*.tmp
+*.log
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+Desktop.ini

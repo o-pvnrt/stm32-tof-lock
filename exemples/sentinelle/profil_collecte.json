@@ -1,0 +1,30 @@
+{
+  "nom": "Sentinelle (gabarit ToF)",
+  "classes": [
+    "normal",
+    "anomalie"
+  ],
+  "longueur": 512,
+  "affichage": {
+    "type": "grille",
+    "taille": 8,
+    "trames": 8,
+    "proche": "petit",
+    "fond": 100,
+    "mm_par_unite": 20,
+    "ecart_min": 6,
+    "miroir_gauche_droite": false,
+    "miroir_haut_bas": false
+  },
+  "valeur_max": 100,
+  "par_passe": 300,
+  "bauds": 115200,
+  "dossier": ".",
+  "attente": "",
+  "conseil": {
+    "normal": "scène NORMALE, personne dans le champ : lance la passe puis sors du champ. Refais des passes avec la lumière allumée/éteinte, à d'autres heures, avec de petites variations acceptables (chaise un peu déplacée…) : ce qui n'est pas dans « normal » déclenchera une alarme.",
+    "anomalie": "scène ANORMALE : pendant la passe, provoque des changements variés : passe devant, retire/ajoute/déplace des objets, ouvre un tiroir ou une porte…"
+  },
+  "import": "projet N-Class classification : importer normal.csv et anomalie.csv, une classe par fichier, en gardant les noms normal et anomalie (le firmware cherche la classe « normal »).",
+  "demo_signaux_par_s": 2
+}
