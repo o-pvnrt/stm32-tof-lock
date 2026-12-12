@@ -38,22 +38,21 @@ except ImportError:
 # --------------------------------------------------------------------------- #
 DEFAULT_CLASSES = [
     "PUSH",
-    "UP",
     "DOWN",
-    "DIAGONAL_UPPER_RIGHT",
-    "DIAGONAL_UPPER_LEFT",
     "DIAGONAL_DOWN_RIGHT",
     "DIAGONAL_DOWN_LEFT",
 ]
 
+GESTURE_ALIASES = {
+    "DOWN_RIGHT_DIAGONAL": "DIAGONAL_DOWN_RIGHT",
+    "DOWN_LEFT_DIAGONAL":  "DIAGONAL_DOWN_LEFT",
+}
+
 GESTURE_META = {
-    "PUSH":                 ("◉", "Push"),
-    "UP":                   ("↑", "Up"),
-    "DOWN":                 ("↓", "Down"),
-    "DIAGONAL_UPPER_RIGHT": ("↗", "Diag UR"),
-    "DIAGONAL_UPPER_LEFT":  ("↖", "Diag UL"),
-    "DIAGONAL_DOWN_RIGHT":  ("↘", "Diag DR"),
-    "DIAGONAL_DOWN_LEFT":   ("↙", "Diag DL"),
+    "PUSH":                ("◉", "Push"),
+    "DOWN":                ("↓", "Down"),
+    "DIAGONAL_DOWN_RIGHT": ("↘", "Diag DR"),
+    "DIAGONAL_DOWN_LEFT":  ("↙", "Diag DL"),
 }
 
 SEQ_LEN = 3
@@ -96,16 +95,7 @@ DOOR_THEMES = [
 
 
 def load_classes():
-    """Load class names from profil_collecte.json next to this script, falling back to DEFAULT_CLASSES."""
-    profile_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profil_collecte.json")
-    try:
-        with open(profile_path, encoding="utf-8") as f:
-            data = json.load(f)
-        classes = data.get("classes")
-        if isinstance(classes, list) and classes and all(isinstance(c, str) and c for c in classes):
-            return classes
-    except Exception:
-        pass
+    """Return the active gesture classes supported by the lock application."""
     return list(DEFAULT_CLASSES)
 
 
@@ -161,7 +151,9 @@ def parse_gesture_line(line, valid_classes):
     if not candidate or candidate == "?":
         return None
 
-    canonical = lookup.get(candidate.upper())
+    key = candidate.upper()
+    key = GESTURE_ALIASES.get(key, key)
+    canonical = lookup.get(key)
     if canonical:
         return ("gesture", canonical)
     return None
