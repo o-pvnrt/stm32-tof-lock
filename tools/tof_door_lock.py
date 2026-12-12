@@ -59,6 +59,8 @@ GESTURE_META = {
 SEQ_LEN = 3
 NUM_DOORS = 3
 BAUDS = ["115200", "9600", "230400", "460800", "921600"]
+SERVO_CMD_OPEN = b"O"
+SERVO_CMD_CLOSE = b"C"
 
 # --------------------------------------------------------------------------- #
 # Clean Color Palette (Deep Navy, Cyan, Yellow, Magenta, Emerald)             #
@@ -176,14 +178,28 @@ def list_serial_ports():
 
 
 class SerialReader(threading.Thread):
-    """Background serial reader pushing line/status events into a thread-safe queue."""
+    """Background bidirectional serial worker pushing RX events and flushing queued TX commands."""
 
     def __init__(self, port, baud, out_q):
         super().__init__(daemon=True)
         self.port = port
         self.baud = baud
         self.q = out_q
+        self.tx_q = queue.Queue()
         self.stop_evt = threading.Event()
+
+    def send(self, data):
+        if not self.stop_evt.is_set():
+            self.tx_q.put(data)
+
+    def _flush_tx(self, ser):
+        while True:
+            try:
+                payload = self.tx_q.get_nowait()
+            except queue.Empty:
+                break
+            ser.write(payload)
+            ser.flush()
 
     def run(self):
         if serial is None:
@@ -192,7 +208,7 @@ class SerialReader(threading.Thread):
         ser = None
         for attempt in range(10):
             try:
-                ser = serial.Serial(self.port, self.baud, timeout=0.2)
+                ser = serial.Serial(self.port, self.baud, timeout=0.05)
                 break
             except serial.SerialException as e:
                 text = str(e)
@@ -208,6 +224,7 @@ class SerialReader(threading.Thread):
         self.q.put(("connected", f"{self.port} ({self.baud})"))
         try:
             while not self.stop_evt.is_set():
+                self._flush_tx(ser)
                 raw = ser.readline()
                 if raw:
                     self.q.put(("line", raw.decode("ascii", errors="ignore")))
@@ -1219,6 +1236,12 @@ class DoorLockApp(tk.Tk):
         for door in self.doors:
             door.refresh_sequence_ui()
 
+    def send_serial(self, data):
+        if self.reader is not None:
+            self.reader.send(data)
+            return True
+        return False
+
     def randomize_and_reset(self, log_msg=True):
         seqs = generate_door_sequences(self.classes)
         self.window.clear()
@@ -1226,6 +1249,7 @@ class DoorLockApp(tk.Tk):
         self._refresh_window_ui()
         for door, seq in zip(self.doors, seqs):
             door.set_sequence(seq)
+        self.send_serial(SERVO_CMD_CLOSE)
         if log_msg:
             self.set_status("New random sequences generated and all doors reset.", color=TEXT)
 
@@ -1279,7 +1303,14 @@ class DoorLockApp(tk.Tk):
                     door.set_matched(0)
             self.bell()
             if all(d.unlocked for d in self.doors):
-                self.set_status(f"{', '.join(unlocked_now)} unlocked — all doors are open!", color=GREEN_DARK)
+                sent = self.send_serial(SERVO_CMD_OPEN)
+                if sent:
+                    self.set_status(
+                        f"{', '.join(unlocked_now)} unlocked — all doors open! Sent unlock command to servo.",
+                        color=GREEN_DARK,
+                    )
+                else:
+                    self.set_status(f"{', '.join(unlocked_now)} unlocked — all doors are open!", color=GREEN_DARK)
             else:
                 self.set_status(f"{', '.join(unlocked_now)} unlocked!", color=GREEN_DARK)
         else:

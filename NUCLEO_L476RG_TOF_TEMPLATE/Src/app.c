@@ -26,6 +26,7 @@
 
 static tof_frame_t frame;
 static float       sig[SIGNAL_LEN];
+static int         tof_ok;
 
 /* Erreur bloquante : LED qui clignote vite et message RÉPÉTÉ toutes les 2 s,
  * pour qu'il soit visible même si le terminal est ouvert après le démarrage. */
@@ -54,7 +55,16 @@ void app_init(void)
 #endif
     int err = tof_sensor_init();
     if (err) {
+#if APP_MODE == APP_MODE_NANOEDGE
+        tof_ok = 0;
+        uart_puts("# ATTENTION : capteur VL53L5CX absent (code ");
+        uart_put_int(err);
+        uart_puts(") - mode servo/UART seul\r\n");
+#else
         fatal("init VL53L5CX", err);
+#endif
+    } else {
+        tof_ok = 1;
     }
 #if APP_MODE == APP_MODE_NANOEDGE
     int n = tof_ai_init();
@@ -80,7 +90,7 @@ void app_loop(void)
     static uint32_t t_status, frames, signals;
     uint32_t now = HAL_GetTick();
 
-    if (tof_sensor_poll(&frame)) {
+    if (tof_ok && tof_sensor_poll(&frame)) {
         frames++;
         int r = signal_push(&frame);
         if (r < 0) {
@@ -121,7 +131,7 @@ void app_loop(void)
     if (now - t_status >= 1000u) {
         t_status = now;
         if (signals == 0u) {
-            if (frames == 0u) {
+            if (tof_ok && frames == 0u) {
                 uart_puts("# Aucune trame recue du capteur depuis 1 s !\r\n");
             }
 #if APP_MODE == APP_MODE_DATALOG                /* en reconnaissance, le terminal est à decision.c */
