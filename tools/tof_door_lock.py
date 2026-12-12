@@ -60,6 +60,8 @@ NUM_DOORS = 3
 BAUDS = ["115200", "9600", "230400", "460800", "921600"]
 SERVO_CMD_OPEN = b"O"
 SERVO_CMD_CLOSE = b"C"
+HOUSE_AUTO_CLOSE_S = 4.0
+DEFAULT_HOUSE_SEQ = ["PUSH", "DOWN", "DIAGONAL_DOWN_RIGHT"]
 
 # --------------------------------------------------------------------------- #
 # Clean Color Palette (Deep Navy, Cyan, Yellow, Magenta, Emerald)             #
@@ -915,6 +917,406 @@ class GameModeView(tk.Frame):
 
 
 # --------------------------------------------------------------------------- #
+# House Mode: Single Front Door with Real SG90 Servo Actuation                #
+# --------------------------------------------------------------------------- #
+class HouseModeView(tk.Frame):
+    """House Mode: input one specific 3-gesture sequence to open the house door & actuate servo."""
+
+    def __init__(self, parent, classes, status_cb, send_serial_cb):
+        super().__init__(parent, bg=BG)
+        self.classes = list(classes)
+        self.status_cb = status_cb
+        self.send_serial_cb = send_serial_cb
+
+        self.sequence = [c for c in DEFAULT_HOUSE_SEQ if c in self.classes]
+        while len(self.sequence) < SEQ_LEN:
+            self.sequence.append(self.classes[len(self.sequence) % len(self.classes)])
+
+        self.window = deque(maxlen=SEQ_LEN)
+        self.show_code = tk.BooleanVar(value=True)
+        self.matched = 0
+        self.is_open = False
+        self.progress = 0.0
+        self._anim_target = 0.0
+        self._anim_from = 0.0
+        self._anim_start = 0.0
+        self._anim_dur = 0.85
+        self._anim_id = None
+        self._close_deadline = 0.0
+        self._close_tick_id = None
+
+        self._build_ui()
+        self._refresh_window_ui()
+        self._refresh_sequence_ui()
+        self.redraw()
+
+    def _build_ui(self):
+        # ---- 1. Sliding Window & Controls Strip ----
+        top = tk.Frame(self, bg=WHITE, padx=16, pady=10, highlightbackground=BORDER, highlightthickness=1)
+        top.pack(fill="x", padx=18, pady=(16, 12))
+
+        self.last_gesture_lbl = tk.Label(
+            top, text="Waiting for gesture…", bg=NAVY, fg=GREEN,
+            font=("Segoe UI", 10, "bold"), padx=14, pady=7, width=22, anchor="w"
+        )
+        self.last_gesture_lbl.pack(side="left")
+
+        slots_row = tk.Frame(top, bg=WHITE)
+        slots_row.pack(side="left", fill="x", expand=True, padx=(14, 12))
+        self.window_slots = []
+        for i in range(SEQ_LEN):
+            slot = tk.Label(
+                slots_row, text=f"{i + 1}", bg=SUBTLE, fg=MUTED,
+                font=("Segoe UI", 9, "bold"), padx=8, pady=6,
+                highlightbackground=BORDER, highlightthickness=1
+            )
+            slot.pack(side="left", expand=True, fill="x", padx=3)
+            self.window_slots.append(slot)
+
+        ttk.Button(top, text="Clear", command=self.clear_window).pack(side="right")
+
+        # ---- 2. Main House Card ----
+        card = tk.Frame(self, bg=WHITE, highlightbackground=BORDER, highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=18)
+
+        self.top_bar = tk.Frame(card, bg=GREEN, height=3)
+        self.top_bar.pack(fill="x")
+
+        body = tk.Frame(card, bg=WHITE, padx=18, pady=12)
+        body.pack(fill="both", expand=True)
+
+        # Header row inside card
+        hdr = tk.Frame(body, bg=WHITE)
+        hdr.pack(fill="x", pady=(0, 8))
+
+        tk.Label(
+            hdr, text="House Front Door", bg=WHITE, fg=TEXT,
+            font=("Segoe UI", 13, "bold")
+        ).pack(side="left")
+
+        self.servo_badge = tk.Label(
+            hdr, text="SERVO ACTIVE", bg=GREEN_BG, fg=GREEN_DARK,
+            font=("Segoe UI", 8, "bold"), padx=9, pady=3
+        )
+        self.servo_badge.pack(side="left", padx=(10, 0))
+
+        self.status_lbl = tk.Label(
+            hdr, text="Locked", bg=SUBTLE, fg=MUTED,
+            font=("Segoe UI", 9, "bold"), padx=11, pady=3
+        )
+        self.status_lbl.pack(side="right")
+
+        self.lock_btn = ttk.Button(hdr, text="Lock Now", command=lambda: self.lock_now(send_cmd=True))
+        self.lock_btn.pack(side="right", padx=(0, 8))
+
+        self.rand_btn = ttk.Button(hdr, text="Random Code", style="Yellow.TButton", command=self.randomize_code)
+        self.rand_btn.pack(side="right", padx=(0, 6))
+
+        self.hide_btn = ttk.Button(hdr, text="Hide Code", command=self.toggle_code)
+        self.hide_btn.pack(side="right", padx=(0, 6))
+
+        # House & Door Canvas
+        self.canvas = tk.Canvas(body, bg=BG, highlightthickness=0, height=255)
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<Configure>", lambda e: self.redraw())
+
+        # Bottom secret sequence strip (click any step to customize)
+        seq_hdr = tk.Frame(body, bg=WHITE)
+        seq_hdr.pack(fill="x", pady=(10, 4))
+        tk.Label(
+            seq_hdr, text="Unlock Sequence", bg=WHITE, fg=TEXT, font=("Segoe UI", 9, "bold")
+        ).pack(side="left")
+        tk.Label(
+            seq_hdr, text="Click a step to change gesture", bg=WHITE, fg=MUTED, font=("Segoe UI", 8)
+        ).pack(side="right")
+
+        step_row = tk.Frame(body, bg=WHITE)
+        step_row.pack(fill="x")
+        self.step_cards = []
+        for idx in range(SEQ_LEN):
+            cell = tk.Frame(
+                step_row, bg=SUBTLE, highlightbackground=BORDER, highlightthickness=1,
+                padx=8, pady=6, cursor="hand2"
+            )
+            cell.pack(side="left", expand=True, fill="both", padx=4)
+            glyph_lbl = tk.Label(cell, text="", bg=SUBTLE, fg=TEXT, font=("Segoe UI", 14, "bold"), cursor="hand2")
+            glyph_lbl.pack()
+            name_lbl = tk.Label(cell, text="", bg=SUBTLE, fg=MUTED, font=("Segoe UI", 8, "bold"), cursor="hand2")
+            name_lbl.pack()
+            for w in (cell, glyph_lbl, name_lbl):
+                w.bind("<Button-1>", lambda e, i=idx: self.cycle_step(i))
+            self.step_cards.append((cell, glyph_lbl, name_lbl))
+
+    def stop_all_timers(self):
+        for attr in ("_anim_id", "_close_tick_id"):
+            tid = getattr(self, attr)
+            if tid is not None:
+                self.after_cancel(tid)
+                setattr(self, attr, None)
+
+    def cycle_step(self, idx):
+        if self.is_open:
+            return
+        cur = self.sequence[idx]
+        nxt = self.classes[(self.classes.index(cur) + 1) % len(self.classes)] if cur in self.classes else self.classes[0]
+        self.sequence[idx] = nxt
+        self.clear_window(announce=False)
+        self._refresh_sequence_ui()
+        pretty = " → ".join(gesture_short(g) for g in self.sequence)
+        self.status_cb(f"House code updated: {pretty}", TEXT)
+
+    def randomize_code(self):
+        self.lock_now(send_cmd=self.is_open, announce=False)
+        self.sequence = generate_door_sequences(self.classes, num_doors=1, seq_len=SEQ_LEN)[0]
+        self.clear_window(announce=False)
+        self._refresh_sequence_ui()
+        pretty = " → ".join(gesture_short(g) for g in self.sequence)
+        self.status_cb(f"New random house code: {pretty}", TEXT)
+
+    def toggle_code(self):
+        new_val = not self.show_code.get()
+        self.show_code.set(new_val)
+        self.hide_btn.configure(text="Hide Code" if new_val else "Show Code")
+        self._refresh_sequence_ui()
+
+    def clear_window(self, announce=True):
+        self.window.clear()
+        self._refresh_window_ui()
+        if not self.is_open:
+            self.matched = 0
+            self.status_lbl.configure(text="Locked", bg=SUBTLE, fg=MUTED)
+            self._refresh_sequence_ui()
+        if announce:
+            self.status_cb("House input buffer cleared.")
+
+    def handle_gesture(self, name, source="serial"):
+        if self.is_open:
+            self.status_cb("House door is already open — waiting for auto-close.", MUTED)
+            return
+
+        self.window.append(name)
+        self.last_gesture_lbl.configure(text=f"{gesture_glyph(name)}  {gesture_short(name)}", fg=YELLOW)
+        self._refresh_window_ui()
+
+        m = matched_prefix_length(self.window, self.sequence)
+        if m == SEQ_LEN:
+            self.unlock()
+        else:
+            self.matched = m
+            if m > 0:
+                self.status_lbl.configure(text=f"{m} / {SEQ_LEN}", bg=GREEN_BG, fg=GREEN_DARK)
+            else:
+                self.status_lbl.configure(text="Locked", bg=SUBTLE, fg=MUTED)
+            self._refresh_sequence_ui()
+            src = "Serial" if source == "serial" else "Test"
+            self.status_cb(f"House ({src}): {gesture_short(name)}")
+
+    def unlock(self):
+        self.stop_all_timers()
+        self.is_open = True
+        self.matched = SEQ_LEN
+        self.window.clear()
+        self._refresh_window_ui()
+        self._refresh_sequence_ui()
+        self.top_bar.configure(bg=GREEN)
+        self.bell()
+
+        sent = self.send_serial_cb(SERVO_CMD_OPEN)
+        if sent:
+            self.status_cb("House door unlocked! Servo actuated (auto-closing in 4s).", GREEN_DARK)
+        else:
+            self.status_cb("House door unlocked! (Connect STM32 to actuate servo.)", GREEN_DARK)
+
+        self._start_anim(target=1.0, duration=0.85)
+        self._close_deadline = time.monotonic() + HOUSE_AUTO_CLOSE_S
+        self._tick_auto_close()
+
+    def lock_now(self, send_cmd=True, announce=True):
+        was_open = self.is_open
+        if self._close_tick_id is not None:
+            self.after_cancel(self._close_tick_id)
+            self._close_tick_id = None
+        self.is_open = False
+        self.matched = 0
+        self.window.clear()
+        self._refresh_window_ui()
+        self._refresh_sequence_ui()
+        self.status_lbl.configure(text="Locked", bg=SUBTLE, fg=MUTED)
+
+        if self.progress > 0.01:
+            self._start_anim(target=0.0, duration=0.65)
+        else:
+            self.progress = 0.0
+            self.redraw()
+
+        if send_cmd:
+            self.send_serial_cb(SERVO_CMD_CLOSE)
+        if announce and was_open:
+            self.status_cb("House door locked.", TEXT)
+
+    def _tick_auto_close(self):
+        if not self.is_open:
+            self._close_tick_id = None
+            return
+        rem = self._close_deadline - time.monotonic()
+        if rem <= 0:
+            self._close_tick_id = None
+            self.lock_now(send_cmd=False, announce=False)
+            self.status_cb("House door auto-closed.", MUTED)
+            return
+        secs = max(1, int(math.ceil(rem)))
+        self.status_lbl.configure(text=f"Open · {secs}s", bg=GREEN, fg=WHITE)
+        self._close_tick_id = self.after(120, self._tick_auto_close)
+
+    def _start_anim(self, target, duration):
+        if self._anim_id is not None:
+            self.after_cancel(self._anim_id)
+            self._anim_id = None
+        self._anim_from = self.progress
+        self._anim_target = target
+        self._anim_start = time.monotonic()
+        self._anim_dur = max(0.05, duration)
+        self._step_anim()
+
+    def _step_anim(self):
+        elapsed = time.monotonic() - self._anim_start
+        t = min(1.0, elapsed / self._anim_dur)
+        ease = 1.0 - (1.0 - t) ** 4
+        self.progress = self._anim_from + (self._anim_target - self._anim_from) * ease
+        self.redraw()
+        if t < 1.0:
+            self._anim_id = self.after(14, self._step_anim)
+        else:
+            self._anim_id = None
+            self.progress = self._anim_target
+            self.redraw()
+
+    def _refresh_window_ui(self):
+        items = list(self.window)
+        for i, lbl in enumerate(self.window_slots):
+            if i < len(items):
+                name = items[i]
+                lbl.configure(
+                    text=f"{gesture_glyph(name)} {gesture_short(name)}",
+                    bg=GREEN_BG, fg=TEXT, highlightbackground=GREEN
+                )
+            else:
+                lbl.configure(text=f"{i + 1}", bg=SUBTLE, fg=MUTED, highlightbackground=BORDER)
+
+    def _refresh_sequence_ui(self):
+        show = self.show_code.get()
+        for i, (cell, glyph_lbl, name_lbl) in enumerate(self.step_cards):
+            cls_name = self.sequence[i]
+            is_done = self.is_open or i < self.matched
+            if self.is_open:
+                bg, border, fg_g, fg_n = GREEN_BG, GREEN, GREEN_DARK, GREEN_DARK
+            elif is_done:
+                bg, border, fg_g, fg_n = CYAN_BG, CYAN, TEXT, CYAN_DARK
+            else:
+                bg, border, fg_g, fg_n = SUBTLE, BORDER, (TEXT if show else MUTED), MUTED
+
+            cell.configure(bg=bg, highlightbackground=border)
+            glyph_lbl.configure(bg=bg, fg=fg_g)
+            name_lbl.configure(bg=bg, fg=fg_n)
+
+            if show or self.is_open:
+                glyph_lbl.configure(text=gesture_glyph(cls_name))
+                name_lbl.configure(text=gesture_short(cls_name))
+            else:
+                glyph_lbl.configure(text="●" if is_done else "•")
+                name_lbl.configure(text="✓" if is_done else str(i + 1))
+
+    def redraw(self):
+        c = self.canvas
+        c.delete("all")
+        w = max(560, c.winfo_width())
+        h = max(230, c.winfo_height())
+
+        cx = w / 2.0
+        ground_y = h - 22
+
+        # Ground line
+        c.create_line(cx - 210, ground_y, cx + 210, ground_y, fill=BORDER, width=2)
+
+        # House body proportions
+        house_w = 270
+        house_h = min(145, max(112, h - 102))
+        hx0, hx1 = cx - house_w / 2.0, cx + house_w / 2.0
+        hy0, hy1 = ground_y - house_h, ground_y
+
+        # Chimney
+        c.create_rectangle(hx1 - 54, hy0 - 50, hx1 - 30, hy0 - 6, fill=NAVY_SOFT, outline="")
+
+        # House walls
+        c.create_rectangle(hx0, hy0, hx1, hy1, fill=WHITE, outline=NAVY, width=2)
+
+        # Pitched roof
+        roof_peak_y = max(14, hy0 - 64)
+        c.create_polygon(
+            hx0 - 22, hy0 + 4,
+            cx, roof_peak_y,
+            hx1 + 22, hy0 + 4,
+            fill=NAVY, outline=""
+        )
+        # Subtle accent trim under roof
+        trim_col = GREEN if self.is_open else CYAN
+        c.create_line(hx0 - 18, hy0 + 4, cx, roof_peak_y + 4, hx1 + 18, hy0 + 4, fill=trim_col, width=3)
+
+        # Two side windows (warm glow when house is unlocked)
+        win_fill = blend_hex("#DCE6F2", "#FFF3B0", self.progress)
+        win_outline = blend_hex(NAVY, GREEN, self.progress)
+        for wx0 in (hx0 + 24, hx1 - 66):
+            wy0 = hy0 + 30
+            wx1, wy1 = wx0 + 42, wy0 + 42
+            c.create_rectangle(wx0, wy0, wx1, wy1, fill=win_fill, outline=win_outline, width=2)
+            c.create_line((wx0 + wx1) / 2, wy0, (wx0 + wx1) / 2, wy1, fill=win_outline, width=1)
+            c.create_line(wx0, (wy0 + wy1) / 2, wx1, (wy0 + wy1) / 2, fill=win_outline, width=1)
+
+        # Centered Front Door
+        door_w = 68
+        door_h = min(106, house_h - 24)
+        dx0, dx1 = cx - door_w / 2.0, cx + door_w / 2.0
+        dy0, dy1 = hy1 - door_h, hy1
+
+        open_t = self.progress
+        opening_col = blend_hex("#DCE6F2", GREEN_BG, open_t)
+        frame_col = blend_hex(NAVY, GREEN, open_t) if self.is_open else NAVY
+        c.create_rectangle(dx0, dy0, dx1, dy1, fill=opening_col, outline=frame_col, width=2)
+
+        if open_t > 0.42:
+            alpha = (open_t - 0.42) / 0.58
+            bx, by = cx + 6, (dy0 + dy1) / 2.0
+            badge_col = blend_hex(opening_col, GREEN, alpha)
+            c.create_oval(bx - 14, by - 14, bx + 14, by + 14, fill=badge_col, outline="")
+            c.create_text(bx, by + 1, text="✓", fill=WHITE, font=("Segoe UI", 13, "bold"))
+
+        # Swinging front door leaf (hinged on left)
+        angle = open_t * math.radians(82)
+        cos_a = math.cos(angle)
+        sin_a = math.sin(angle)
+        leaf_w = max(4.0, door_w * cos_a)
+        persp = 8.0 * sin_a
+
+        c.create_polygon(
+            dx0, dy0,
+            dx0 + leaf_w, dy0 + persp,
+            dx0 + leaf_w, dy1 - persp * 0.4,
+            dx0, dy1,
+            fill=blend_hex(NAVY, NAVY_SOFT, sin_a * 0.6), outline=""
+        )
+
+        # Door handle
+        if cos_a > 0.25:
+            kx = dx0 + 0.82 * leaf_w
+            ky = (dy0 + dy1) / 2.0 + 4
+            kr = max(2.2, 4.0 * cos_a)
+            c.create_oval(kx - kr, ky - 4, kx + kr, ky + 4, fill=YELLOW if not self.is_open else GREEN, outline="")
+
+        # Doorstep
+        c.create_rectangle(dx0 - 10, ground_y - 4, dx1 + 10, ground_y + 2, fill=BORDER, outline="")
+
+
+# --------------------------------------------------------------------------- #
 # Main Application                                                            #
 # --------------------------------------------------------------------------- #
 class DoorLockApp(tk.Tk):
@@ -922,13 +1324,13 @@ class DoorLockApp(tk.Tk):
         super().__init__()
         self.title("Gesture Lock")
         self.configure(bg=BG)
-        self.minsize(940, 690)
+        self.minsize(980, 690)
 
         self.classes = load_classes()
         self.window = deque(maxlen=SEQ_LEN)
         self.q = queue.Queue()
         self.reader = None
-        self.mode = "lock"          # "lock" | "game"
+        self.mode = "lock"          # "lock" | "house" | "game"
         self.show_codes = tk.BooleanVar(value=True)
         self.initial_port = initial_port
         self.initial_baud = str(initial_baud)
@@ -979,9 +1381,17 @@ class DoorLockApp(tk.Tk):
         s.configure(
             "Magenta.TButton", background=MAGENTA, foreground=WHITE,
             bordercolor=MAGENTA, lightcolor=MAGENTA, darkcolor=MAGENTA,
-            padding=(14, 6), font=("Segoe UI", 9, "bold")
+            padding=(12, 6), font=("Segoe UI", 9, "bold")
         )
         s.map("Magenta.TButton", background=[("active", "#FF249B")])
+
+        # Green Mode Toggle button (House Mode)
+        s.configure(
+            "Green.TButton", background=GREEN, foreground=WHITE,
+            bordercolor=GREEN, lightcolor=GREEN, darkcolor=GREEN,
+            padding=(12, 6), font=("Segoe UI", 9, "bold")
+        )
+        s.map("Green.TButton", background=[("active", "#5CC483")])
 
         # Ghost button on Navy header
         s.configure(
@@ -1046,15 +1456,20 @@ class DoorLockApp(tk.Tk):
 
         # Right-side action buttons
         self.mode_btn = ttk.Button(
-            nav, text="Game Mode", style="Magenta.TButton", command=self.toggle_mode
+            nav, text="Game Mode", style="Magenta.TButton", command=self.toggle_game_mode
         )
         self.mode_btn.pack(side="right")
+
+        self.house_btn = ttk.Button(
+            nav, text="House Mode", style="Green.TButton", command=self.toggle_house_mode
+        )
+        self.house_btn.pack(side="right", padx=(0, 8))
 
         self.lock_nav_grp = tk.Frame(nav, bg=NAVY)
         self.lock_nav_grp.pack(side="right", padx=(0, 8))
 
         self.reset_btn = ttk.Button(
-            self.lock_nav_grp, text="Change Sequences & Reset",
+            self.lock_nav_grp, text="New Codes",
             style="Yellow.TButton", command=self.randomize_and_reset
         )
         self.reset_btn.pack(side="right")
@@ -1062,7 +1477,7 @@ class DoorLockApp(tk.Tk):
         self.toggle_codes_btn = ttk.Button(
             self.lock_nav_grp, text="Hide Codes", style="NavGhost.TButton", command=self.toggle_codes
         )
-        self.toggle_codes_btn.pack(side="right", padx=(0, 8))
+        self.toggle_codes_btn.pack(side="right", padx=(0, 6))
 
         # Signature sleek 3px color accent line
         ribbon = tk.Canvas(self, height=3, bg=CYAN, highlightthickness=0)
@@ -1111,6 +1526,9 @@ class DoorLockApp(tk.Tk):
             door = DoorWidget(doors_stage, i, DOOR_THEMES[i], initial_seqs[i], self.show_codes)
             door.pack(side="left", expand=True, fill="both", padx=(0 if i == 0 else 14, 0))
             self.doors.append(door)
+
+        # ---- Alternative House Mode View (hidden until toggled) ----
+        self.house_view = HouseModeView(self.content, self.classes, self.set_status, self.send_serial)
 
         # ---- Alternative Game Mode View (hidden until toggled) ----
         self.game_view = GameModeView(self.content, self.classes, self.set_status)
@@ -1204,22 +1622,48 @@ class DoorLockApp(tk.Tk):
         self.conn_dot.configure(fg="#567294")
         self.set_status("Disconnected.")
 
-    def toggle_mode(self):
-        if self.mode == "lock":
-            self.mode = "game"
-            self.lock_view.pack_forget()
-            self.lock_nav_grp.pack_forget()
-            self.game_view.pack(fill="both", expand=True)
-            self.mode_btn.configure(text="← Lock Mode", style="NavGhost.TButton")
-            self.game_view.start_new_run()
-        else:
-            self.mode = "lock"
+    def toggle_game_mode(self):
+        self.set_mode("lock" if self.mode == "game" else "game")
+
+    def toggle_house_mode(self):
+        self.set_mode("lock" if self.mode == "house" else "house")
+
+    def set_mode(self, new_mode):
+        if new_mode == self.mode:
+            return
+
+        # Cleanly leave current view
+        if self.mode == "game":
             self.game_view.stop_all_timers()
             self.game_view.pack_forget()
+        elif self.mode == "house":
+            if self.house_view.is_open:
+                self.house_view.lock_now(send_cmd=True, announce=False)
+            self.house_view.stop_all_timers()
+            self.house_view.pack_forget()
+        else:
+            self.lock_view.pack_forget()
+            self.lock_nav_grp.pack_forget()
+
+        self.mode = new_mode
+
+        if new_mode == "lock":
             self.lock_view.pack(fill="both", expand=True)
             self.lock_nav_grp.pack(side="right", padx=(0, 8))
+            self.house_btn.configure(text="House Mode", style="Green.TButton")
             self.mode_btn.configure(text="Game Mode", style="Magenta.TButton")
-            self.set_status("Switched back to Lock Mode.")
+            self.set_status("Switched to 3-Door Lock Mode (servo inactive).")
+        elif new_mode == "house":
+            self.house_view.pack(fill="both", expand=True)
+            self.house_btn.configure(text="← 3-Door", style="NavGhost.TButton")
+            self.mode_btn.configure(text="Game Mode", style="Magenta.TButton")
+            pretty = " → ".join(gesture_short(g) for g in self.house_view.sequence)
+            self.set_status(f"House Mode (Servo Active) — Sequence: {pretty}", color=GREEN_DARK)
+        else:
+            self.game_view.pack(fill="both", expand=True)
+            self.house_btn.configure(text="House Mode", style="Green.TButton")
+            self.mode_btn.configure(text="← 3-Door", style="NavGhost.TButton")
+            self.game_view.start_new_run()
 
     def toggle_codes(self):
         new_val = not self.show_codes.get()
@@ -1241,7 +1685,6 @@ class DoorLockApp(tk.Tk):
         self._refresh_window_ui()
         for door, seq in zip(self.doors, seqs):
             door.set_sequence(seq)
-        self.send_serial(SERVO_CMD_CLOSE)
         if log_msg:
             self.set_status("New random sequences generated and all doors reset.", color=TEXT)
 
@@ -1271,6 +1714,9 @@ class DoorLockApp(tk.Tk):
         if self.mode == "game":
             self.game_view.handle_gesture(name, source=source)
             return
+        if self.mode == "house":
+            self.house_view.handle_gesture(name, source=source)
+            return
 
         self.window.append(name)
         self.last_gesture_lbl.configure(text=f"{gesture_glyph(name)}  {gesture_short(name)}", fg=YELLOW)
@@ -1295,14 +1741,7 @@ class DoorLockApp(tk.Tk):
                     door.set_matched(0)
             self.bell()
             if all(d.unlocked for d in self.doors):
-                sent = self.send_serial(SERVO_CMD_OPEN)
-                if sent:
-                    self.set_status(
-                        f"{', '.join(unlocked_now)} unlocked — all doors open! Sent unlock command to servo.",
-                        color=GREEN_DARK,
-                    )
-                else:
-                    self.set_status(f"{', '.join(unlocked_now)} unlocked — all doors are open!", color=GREEN_DARK)
+                self.set_status(f"{', '.join(unlocked_now)} unlocked — all doors are open!", color=GREEN_DARK)
             else:
                 self.set_status(f"{', '.join(unlocked_now)} unlocked!", color=GREEN_DARK)
         else:
@@ -1339,6 +1778,7 @@ class DoorLockApp(tk.Tk):
 
     def on_close(self):
         self.disconnect()
+        self.house_view.stop_all_timers()
         self.game_view.stop_all_timers()
         if self._poll_id is not None:
             self.after_cancel(self._poll_id)
