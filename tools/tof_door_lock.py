@@ -987,7 +987,7 @@ class HouseModeView(tk.Frame):
 
         # Header row inside card
         hdr = tk.Frame(body, bg=WHITE)
-        hdr.pack(fill="x", pady=(0, 8))
+        hdr.pack(fill="x", pady=(0, 10))
 
         tk.Label(
             hdr, text="House Front Door", bg=WHITE, fg=TEXT,
@@ -1012,40 +1012,43 @@ class HouseModeView(tk.Frame):
         self.rand_btn = ttk.Button(hdr, text="Random Code", style="Yellow.TButton", command=self.randomize_code)
         self.rand_btn.pack(side="right", padx=(0, 6))
 
+        self.set_pw_btn = ttk.Button(
+            hdr, text="Set Password", style="Cyan.TButton", command=self.open_set_password_dialog
+        )
+        self.set_pw_btn.pack(side="right", padx=(0, 6))
+
         self.hide_btn = ttk.Button(hdr, text="Hide Code", command=self.toggle_code)
         self.hide_btn.pack(side="right", padx=(0, 6))
 
-        # House & Door Canvas
-        self.canvas = tk.Canvas(body, bg=BG, highlightthickness=0, height=255)
-        self.canvas.pack(fill="both", expand=True)
-        self.canvas.bind("<Configure>", lambda e: self.redraw())
+        # ---- Center Stage: Big Bold Pure Symbols (Middle) + Animated House (Right) ----
+        stage = tk.Frame(body, bg=WHITE)
+        stage.pack(fill="both", expand=True)
 
-        # Bottom secret sequence strip (click any step to customize)
-        seq_hdr = tk.Frame(body, bg=WHITE)
-        seq_hdr.pack(fill="x", pady=(10, 4))
-        tk.Label(
-            seq_hdr, text="Unlock Sequence", bg=WHITE, fg=TEXT, font=("Segoe UI", 9, "bold")
-        ).pack(side="left")
-        tk.Label(
-            seq_hdr, text="Click a step to change gesture", bg=WHITE, fg=MUTED, font=("Segoe UI", 8)
-        ).pack(side="right")
+        # Left/Center Hero Panel: Pure Large Bold Gesture Symbols (non-editable on click)
+        gest_panel = tk.Frame(stage, bg=BG, padx=14, pady=14)
+        gest_panel.pack(side="left", fill="both", expand=True, padx=(0, 14))
 
-        step_row = tk.Frame(body, bg=WHITE)
-        step_row.pack(fill="x")
+        step_row = tk.Frame(gest_panel, bg=BG)
+        step_row.pack(fill="both", expand=True)
         self.step_cards = []
         for idx in range(SEQ_LEN):
             cell = tk.Frame(
-                step_row, bg=SUBTLE, highlightbackground=BORDER, highlightthickness=1,
-                padx=8, pady=6, cursor="hand2"
+                step_row, bg=WHITE, highlightbackground=BORDER, highlightthickness=2,
+                padx=8, pady=8
             )
-            cell.pack(side="left", expand=True, fill="both", padx=4)
-            glyph_lbl = tk.Label(cell, text="", bg=SUBTLE, fg=TEXT, font=("Segoe UI", 14, "bold"), cursor="hand2")
-            glyph_lbl.pack()
-            name_lbl = tk.Label(cell, text="", bg=SUBTLE, fg=MUTED, font=("Segoe UI", 8, "bold"), cursor="hand2")
-            name_lbl.pack()
-            for w in (cell, glyph_lbl, name_lbl):
-                w.bind("<Button-1>", lambda e, i=idx: self.cycle_step(i))
-            self.step_cards.append((cell, glyph_lbl, name_lbl))
+            cell.pack(side="left", expand=True, fill="both", padx=(0 if idx == 0 else 10, 0))
+
+            icon_canvas = tk.Canvas(
+                cell, bg=WHITE, highlightthickness=0, width=165, height=195
+            )
+            icon_canvas.pack(fill="both", expand=True)
+            icon_canvas.bind("<Configure>", lambda e, i=idx: self._draw_step_icon(i))
+            self.step_cards.append((cell, icon_canvas))
+
+        # Right Panel: Compact Animated House Front Door
+        self.canvas = tk.Canvas(stage, bg=BG, highlightthickness=0, width=255, height=255)
+        self.canvas.pack(side="right", fill="y")
+        self.canvas.bind("<Configure>", lambda e: self.redraw())
 
     def stop_all_timers(self):
         for attr in ("_anim_id", "_close_tick_id"):
@@ -1054,16 +1057,115 @@ class HouseModeView(tk.Frame):
                 self.after_cancel(tid)
                 setattr(self, attr, None)
 
-    def cycle_step(self, idx):
-        if self.is_open:
+    def set_password(self, new_sequence):
+        if len(new_sequence) != SEQ_LEN or not all(g in self.classes for g in new_sequence):
             return
-        cur = self.sequence[idx]
-        nxt = self.classes[(self.classes.index(cur) + 1) % len(self.classes)] if cur in self.classes else self.classes[0]
-        self.sequence[idx] = nxt
+        self.lock_now(send_cmd=self.is_open, announce=False)
+        self.sequence = list(new_sequence)
         self.clear_window(announce=False)
         self._refresh_sequence_ui()
         pretty = " → ".join(gesture_short(g) for g in self.sequence)
-        self.status_cb(f"House code updated: {pretty}", TEXT)
+        self.status_cb(f"House password saved: {pretty}", GREEN_DARK)
+
+    def open_set_password_dialog(self):
+        if self.is_open:
+            self.lock_now(send_cmd=True, announce=False)
+
+        dlg = tk.Toplevel(self)
+        dlg.title("Set House Password")
+        dlg.configure(bg=BG)
+        dlg.resizable(False, False)
+        dlg.transient(self.winfo_toplevel())
+        dlg.grab_set()
+
+        # Header
+        hdr = tk.Frame(dlg, bg=NAVY, padx=18, pady=12)
+        hdr.pack(fill="x")
+        tk.Label(
+            hdr, text="Set House Password", bg=NAVY, fg=WHITE,
+            font=("Segoe UI", 12, "bold")
+        ).pack(side="left")
+        tk.Label(
+            hdr, text=f"Pick {SEQ_LEN} gestures", bg=NAVY, fg=CYAN,
+            font=("Segoe UI", 9, "bold")
+        ).pack(side="right")
+
+        body = tk.Frame(dlg, bg=WHITE, padx=18, pady=16)
+        body.pack(fill="both", expand=True)
+
+        draft = []
+
+        # 3 symbol preview cards
+        preview_row = tk.Frame(body, bg=WHITE)
+        preview_row.pack(fill="x", pady=(0, 14))
+        slot_canvases = []
+        for idx in range(SEQ_LEN):
+            frame = tk.Frame(
+                preview_row, bg=SUBTLE, highlightbackground=BORDER, highlightthickness=2,
+                padx=6, pady=6
+            )
+            frame.pack(side="left", expand=True, fill="both", padx=(0 if idx == 0 else 8, 0))
+            sc = tk.Canvas(frame, bg=SUBTLE, highlightthickness=0, width=104, height=104)
+            sc.pack()
+            slot_canvases.append((frame, sc))
+
+        def refresh_preview():
+            for i, (frame, sc) in enumerate(slot_canvases):
+                sc.delete("all")
+                if i < len(draft):
+                    frame.configure(bg=WHITE, highlightbackground=GREEN)
+                    sc.configure(bg=WHITE)
+                    self._draw_gesture_symbol(sc, draft[i], NAVY, CYAN)
+                elif i == len(draft):
+                    frame.configure(bg=WHITE, highlightbackground=CYAN)
+                    sc.configure(bg=WHITE)
+                    sc.create_text(52, 52, text=str(i + 1), fill=CYAN_DARK, font=("Segoe UI", 20, "bold"))
+                else:
+                    frame.configure(bg=SUBTLE, highlightbackground=BORDER)
+                    sc.configure(bg=SUBTLE)
+                    sc.create_text(52, 52, text=str(i + 1), fill=MUTED, font=("Segoe UI", 18, "bold"))
+            save_btn.configure(state="normal" if len(draft) == SEQ_LEN else "disabled")
+
+        def add_gesture(cls_name):
+            if len(draft) < SEQ_LEN:
+                draft.append(cls_name)
+                refresh_preview()
+
+        def clear_draft():
+            draft.clear()
+            refresh_preview()
+
+        def save_and_close():
+            if len(draft) == SEQ_LEN:
+                self.set_password(draft)
+                dlg.destroy()
+
+        # 4 gesture picker buttons
+        pick_row = tk.Frame(body, bg=WHITE)
+        pick_row.pack(fill="x", pady=(0, 14))
+        for idx, cls_name in enumerate(self.classes):
+            btn = ttk.Button(
+                pick_row,
+                text=f"{gesture_glyph(cls_name)}  {gesture_short(cls_name)}",
+                style="Sim.TButton",
+                command=lambda name=cls_name: add_gesture(name),
+            )
+            btn.pack(side="left", expand=True, fill="x", padx=(0 if idx == 0 else 6, 0))
+
+        # Action buttons
+        actions = tk.Frame(body, bg=WHITE)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="Clear", command=clear_draft).pack(side="left")
+        save_btn = ttk.Button(actions, text="Save Password", style="Green.TButton", command=save_and_close)
+        save_btn.pack(side="right")
+        ttk.Button(actions, text="Cancel", command=dlg.destroy).pack(side="right", padx=(0, 8))
+
+        refresh_preview()
+        dlg.update_idletasks()
+        root = self.winfo_toplevel()
+        x = root.winfo_rootx() + max(20, (root.winfo_width() - dlg.winfo_width()) // 2)
+        y = root.winfo_rooty() + max(20, (root.winfo_height() - dlg.winfo_height()) // 2)
+        dlg.geometry(f"+{x}+{y}")
 
     def randomize_code(self):
         self.lock_now(send_cmd=self.is_open, announce=False)
@@ -1204,77 +1306,166 @@ class HouseModeView(tk.Frame):
                 lbl.configure(text=f"{i + 1}", bg=SUBTLE, fg=MUTED, highlightbackground=BORDER)
 
     def _refresh_sequence_ui(self):
-        show = self.show_code.get()
-        for i, (cell, glyph_lbl, name_lbl) in enumerate(self.step_cards):
-            cls_name = self.sequence[i]
+        for i, (cell, icon_canvas) in enumerate(self.step_cards):
             is_done = self.is_open or i < self.matched
-            if self.is_open:
-                bg, border, fg_g, fg_n = GREEN_BG, GREEN, GREEN_DARK, GREEN_DARK
-            elif is_done:
-                bg, border, fg_g, fg_n = CYAN_BG, CYAN, TEXT, CYAN_DARK
-            else:
-                bg, border, fg_g, fg_n = SUBTLE, BORDER, (TEXT if show else MUTED), MUTED
+            is_next = (not self.is_open) and (i == self.matched)
 
-            cell.configure(bg=bg, highlightbackground=border)
-            glyph_lbl.configure(bg=bg, fg=fg_g)
-            name_lbl.configure(bg=bg, fg=fg_n)
-
-            if show or self.is_open:
-                glyph_lbl.configure(text=gesture_glyph(cls_name))
-                name_lbl.configure(text=gesture_short(cls_name))
+            if self.is_open or is_done:
+                bg, border, b_thick = GREEN_BG, GREEN, 2
+            elif is_next:
+                bg, border, b_thick = WHITE, CYAN, 3
             else:
-                glyph_lbl.configure(text="●" if is_done else "•")
-                name_lbl.configure(text="✓" if is_done else str(i + 1))
+                bg, border, b_thick = WHITE, BORDER, 2
+
+            cell.configure(bg=bg, highlightbackground=border, highlightthickness=b_thick)
+            icon_canvas.configure(bg=bg)
+            self._draw_step_icon(i)
+
+    @staticmethod
+    def _draw_gesture_symbol(c, cls_name, fg, accent):
+        c.delete("all")
+        w = c.winfo_width()
+        h = c.winfo_height()
+        if w <= 1:
+            w = int(c["width"])
+        if h <= 1:
+            h = int(c["height"])
+        cx, cy = w / 2.0, h / 2.0
+        s = min(w, h)
+
+        stroke = max(10, int(s * 0.145))
+        head = (int(s * 0.28), int(s * 0.34), int(s * 0.22))
+
+        if cls_name == "DOWN":
+            span = s * 0.42
+            bar_w = max(12, int(s * 0.18))
+            c.create_line(
+                cx - bar_w * 0.5, cy - span - s * 0.04,
+                cx + bar_w * 0.5, cy - span - s * 0.04,
+                fill=accent, width=max(4, int(s * 0.04)), capstyle=tk.ROUND
+            )
+            c.create_line(
+                cx, cy - span + s * 0.03,
+                cx, cy + span,
+                fill=fg, width=stroke, arrow=tk.LAST, arrowshape=head, capstyle=tk.ROUND
+            )
+        elif cls_name == "DIAGONAL_DOWN_RIGHT":
+            d = s * 0.37
+            c.create_line(
+                cx - d, cy - d,
+                cx + d, cy + d,
+                fill=fg, width=stroke, arrow=tk.LAST, arrowshape=head, capstyle=tk.ROUND
+            )
+            dot = max(5, int(s * 0.055))
+            c.create_oval(cx - d - dot, cy - d - dot, cx - d + dot, cy - d + dot, fill=accent, outline="")
+        elif cls_name == "DIAGONAL_DOWN_LEFT":
+            d = s * 0.37
+            c.create_line(
+                cx + d, cy - d,
+                cx - d, cy + d,
+                fill=fg, width=stroke, arrow=tk.LAST, arrowshape=head, capstyle=tk.ROUND
+            )
+            dot = max(5, int(s * 0.055))
+            c.create_oval(cx + d - dot, cy - d - dot, cx + d + dot, cy - d + dot, fill=accent, outline="")
+        elif cls_name == "PUSH":
+            r_out = s * 0.41
+            r_in = s * 0.145
+            ring_w = max(6, int(s * 0.065))
+            c.create_oval(
+                cx - r_out, cy - r_out, cx + r_out, cy + r_out,
+                outline=accent, width=ring_w
+            )
+            c.create_oval(
+                cx - r_in, cy - r_in, cx + r_in, cy + r_in,
+                fill=fg, outline=""
+            )
+            in_stroke = max(6, int(s * 0.07))
+            in_head = (int(s * 0.12), int(s * 0.15), int(s * 0.10))
+            outer = s * 0.43
+            inner = s * 0.18
+            for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+                c.create_line(
+                    cx + dx * outer, cy + dy * outer,
+                    cx + dx * inner, cy + dy * inner,
+                    fill=fg, width=in_stroke, arrow=tk.LAST, arrowshape=in_head, capstyle=tk.ROUND
+                )
+        else:
+            c.create_text(cx, cy, text=gesture_glyph(cls_name), fill=fg, font=("Segoe UI", int(s * 0.45), "bold"))
+
+    def _draw_step_icon(self, idx):
+        cell, c = self.step_cards[idx]
+        show = self.show_code.get()
+        is_done = self.is_open or idx < self.matched
+        is_next = (not self.is_open) and (idx == self.matched)
+
+        if self.is_open or is_done:
+            fg, accent = GREEN_DARK, GREEN
+        elif is_next:
+            fg, accent = NAVY, CYAN
+        else:
+            fg, accent = "#3E5673", "#9BB4CE"
+
+        if not show and not is_done:
+            c.delete("all")
+            w = c.winfo_width() if c.winfo_width() > 1 else int(c["width"])
+            h = c.winfo_height() if c.winfo_height() > 1 else int(c["height"])
+            cx, cy, s = w / 2.0, h / 2.0, min(w, h)
+            r = s * 0.24
+            c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=SUBTLE, outline=BORDER, width=4)
+            c.create_text(cx, cy, text="?", fill=MUTED, font=("Segoe UI", max(22, int(s * 0.28)), "bold"))
+            return
+
+        self._draw_gesture_symbol(c, self.sequence[idx], fg, accent)
 
     def redraw(self):
         c = self.canvas
         c.delete("all")
-        w = max(560, c.winfo_width())
+        w = max(230, c.winfo_width())
         h = max(230, c.winfo_height())
 
         cx = w / 2.0
-        ground_y = h - 22
+        ground_y = h - 24
 
         # Ground line
-        c.create_line(cx - 210, ground_y, cx + 210, ground_y, fill=BORDER, width=2)
+        c.create_line(18, ground_y, w - 18, ground_y, fill=BORDER, width=2)
 
-        # House body proportions
-        house_w = 270
-        house_h = min(145, max(112, h - 102))
+        # Compact house body proportions sized to right-hand panel
+        house_w = min(194, max(150, w - 48))
+        house_h = min(145, max(112, h - 104))
         hx0, hx1 = cx - house_w / 2.0, cx + house_w / 2.0
         hy0, hy1 = ground_y - house_h, ground_y
 
         # Chimney
-        c.create_rectangle(hx1 - 54, hy0 - 50, hx1 - 30, hy0 - 6, fill=NAVY_SOFT, outline="")
+        c.create_rectangle(hx1 - 42, hy0 - 46, hx1 - 22, hy0 - 6, fill=NAVY_SOFT, outline="")
 
         # House walls
         c.create_rectangle(hx0, hy0, hx1, hy1, fill=WHITE, outline=NAVY, width=2)
 
         # Pitched roof
-        roof_peak_y = max(14, hy0 - 64)
+        roof_peak_y = max(16, hy0 - 58)
         c.create_polygon(
-            hx0 - 22, hy0 + 4,
+            hx0 - 16, hy0 + 4,
             cx, roof_peak_y,
-            hx1 + 22, hy0 + 4,
+            hx1 + 16, hy0 + 4,
             fill=NAVY, outline=""
         )
-        # Subtle accent trim under roof
         trim_col = GREEN if self.is_open else CYAN
-        c.create_line(hx0 - 18, hy0 + 4, cx, roof_peak_y + 4, hx1 + 18, hy0 + 4, fill=trim_col, width=3)
+        c.create_line(hx0 - 13, hy0 + 4, cx, roof_peak_y + 4, hx1 + 13, hy0 + 4, fill=trim_col, width=3)
 
         # Two side windows (warm glow when house is unlocked)
         win_fill = blend_hex("#DCE6F2", "#FFF3B0", self.progress)
         win_outline = blend_hex(NAVY, GREEN, self.progress)
-        for wx0 in (hx0 + 24, hx1 - 66):
-            wy0 = hy0 + 30
-            wx1, wy1 = wx0 + 42, wy0 + 42
+        win_sz = 30
+        for wx0 in (hx0 + 14, hx1 - 14 - win_sz):
+            wy0 = hy0 + 28
+            wx1, wy1 = wx0 + win_sz, wy0 + win_sz
             c.create_rectangle(wx0, wy0, wx1, wy1, fill=win_fill, outline=win_outline, width=2)
             c.create_line((wx0 + wx1) / 2, wy0, (wx0 + wx1) / 2, wy1, fill=win_outline, width=1)
             c.create_line(wx0, (wy0 + wy1) / 2, wx1, (wy0 + wy1) / 2, fill=win_outline, width=1)
 
         # Centered Front Door
-        door_w = 68
-        door_h = min(106, house_h - 24)
+        door_w = 56
+        door_h = min(100, house_h - 24)
         dx0, dx1 = cx - door_w / 2.0, cx + door_w / 2.0
         dy0, dy1 = hy1 - door_h, hy1
 
@@ -1285,17 +1476,17 @@ class HouseModeView(tk.Frame):
 
         if open_t > 0.42:
             alpha = (open_t - 0.42) / 0.58
-            bx, by = cx + 6, (dy0 + dy1) / 2.0
+            bx, by = cx + 5, (dy0 + dy1) / 2.0
             badge_col = blend_hex(opening_col, GREEN, alpha)
-            c.create_oval(bx - 14, by - 14, bx + 14, by + 14, fill=badge_col, outline="")
-            c.create_text(bx, by + 1, text="✓", fill=WHITE, font=("Segoe UI", 13, "bold"))
+            c.create_oval(bx - 12, by - 12, bx + 12, by + 12, fill=badge_col, outline="")
+            c.create_text(bx, by + 1, text="✓", fill=WHITE, font=("Segoe UI", 12, "bold"))
 
         # Swinging front door leaf (hinged on left)
         angle = open_t * math.radians(82)
         cos_a = math.cos(angle)
         sin_a = math.sin(angle)
         leaf_w = max(4.0, door_w * cos_a)
-        persp = 8.0 * sin_a
+        persp = 7.0 * sin_a
 
         c.create_polygon(
             dx0, dy0,
@@ -1309,11 +1500,11 @@ class HouseModeView(tk.Frame):
         if cos_a > 0.25:
             kx = dx0 + 0.82 * leaf_w
             ky = (dy0 + dy1) / 2.0 + 4
-            kr = max(2.2, 4.0 * cos_a)
-            c.create_oval(kx - kr, ky - 4, kx + kr, ky + 4, fill=YELLOW if not self.is_open else GREEN, outline="")
+            kr = max(2.0, 3.6 * cos_a)
+            c.create_oval(kx - kr, ky - 3.6, kx + kr, ky + 3.6, fill=YELLOW if not self.is_open else GREEN, outline="")
 
         # Doorstep
-        c.create_rectangle(dx0 - 10, ground_y - 4, dx1 + 10, ground_y + 2, fill=BORDER, outline="")
+        c.create_rectangle(dx0 - 8, ground_y - 4, dx1 + 8, ground_y + 2, fill=BORDER, outline="")
 
 
 # --------------------------------------------------------------------------- #

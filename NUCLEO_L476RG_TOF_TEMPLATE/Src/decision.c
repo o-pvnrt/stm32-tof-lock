@@ -13,8 +13,9 @@
  *   - LED LD2: lit while a hand is detected and ready (off during post-gesture cooldown).
  *
  * Serial input commands (1 byte from PC app or terminal):
- *   - 'O' / 'o': unlock SG90 servo (PC6 / CN10 pin 4), auto-closes after SERVO_AUTO_CLOSE_MS.
- *   - 'C' / 'c': immediately lock SG90 servo.
+ *   - 'O' / 'o': unlock SG90 servo (PC6 / CN10 pin 4) and turn ON external LED (PC8 / CN10 pin 2);
+ *                both auto-close / turn OFF after SERVO_AUTO_CLOSE_MS.
+ *   - 'C' / 'c': immediately lock SG90 servo and turn OFF external LED (PC8).
  *   - 'h' or blue button B1 ('B'): prints gesture counters as a `#` comment line.
  */
 #include "decision.h"
@@ -24,7 +25,9 @@
 #include "tof_ai.h"
 #include "uart_io.h"
 
-#define MAX_CLASSES 16
+#define MAX_CLASSES          16
+#define SERVO_LED_GPIO_PORT  GPIOC
+#define SERVO_LED_PIN        GPIO_PIN_8   /* ST Morpho CN10 pin 2 (right above PC6) */
 
 static uint32_t compteurs[MAX_CLASSES + 1];   /* one per class, plus rejected '?' */
 static uint32_t last_accepted_ms;
@@ -56,6 +59,15 @@ static void servo_init(void)
     gpio.Speed     = GPIO_SPEED_FREQ_LOW;
     gpio.Alternate = GPIO_AF2_TIM3;
     HAL_GPIO_Init(GPIOC, &gpio);
+
+    /* External status LED on PC8 (CN10 pin 2): push-pull output, OFF at boot */
+    HAL_GPIO_WritePin(SERVO_LED_GPIO_PORT, SERVO_LED_PIN, GPIO_PIN_RESET);
+    gpio.Pin       = SERVO_LED_PIN;
+    gpio.Mode      = GPIO_MODE_OUTPUT_PP;
+    gpio.Pull      = GPIO_NOPULL;
+    gpio.Speed     = GPIO_SPEED_FREQ_LOW;
+    gpio.Alternate = 0u;
+    HAL_GPIO_Init(SERVO_LED_GPIO_PORT, &gpio);
 
     /* APB1 timer clock: PCLK1 if PPRE1 == 1, else 2 * PCLK1 -> prescale to 1 MHz (1 us/tick). */
     uint32_t pclk1   = HAL_RCC_GetPCLK1Freq();
@@ -89,6 +101,7 @@ static void servo_set_open(uint32_t now)
 {
     servo_open    = 1;
     servo_open_ms = now;
+    HAL_GPIO_WritePin(SERVO_LED_GPIO_PORT, SERVO_LED_PIN, GPIO_PIN_SET);
     servo_move((uint16_t)SERVO_OPEN_US, now);
     uart_puts("# SERVO OPEN\r\n");
 }
@@ -96,6 +109,7 @@ static void servo_set_open(uint32_t now)
 static void servo_set_closed(uint32_t now, int auto_closed)
 {
     servo_open = 0;
+    HAL_GPIO_WritePin(SERVO_LED_GPIO_PORT, SERVO_LED_PIN, GPIO_PIN_RESET);
     servo_move((uint16_t)SERVO_CLOSED_US, now);
     uart_puts(auto_closed ? "# SERVO AUTO-CLOSED\r\n" : "# SERVO CLOSED\r\n");
 }

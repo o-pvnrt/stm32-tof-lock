@@ -65,8 +65,8 @@
 /* Servo SG90 (TIM3_CH1 sur PC6, connecteur ST Morpho CN10 broche 4)         */
 /* ------------------------------------------------------------------------- */
 #define SERVO_PERIOD_US         20000u            /* 50 Hz (période 20 ms)                       */
-#define SERVO_CLOSED_US         1000u             /* position verrouillée (~0°, ajuster 500..2400) */
-#define SERVO_OPEN_US           2000u             /* position ouverte (~90-180°, ajuster 500..2400) */
+#define SERVO_CLOSED_US         1000u             /* position verrouillée (ajuster 500..2400)    */
+#define SERVO_OPEN_US           500u              /* ouverture courte sens opposé (~30°, >= 500) */
 #define SERVO_AUTO_CLOSE_MS     4000u             /* refermeture automatique après ouverture (ms) */
 #define SERVO_SETTLE_MS         700u              /* coupe la PWM après déplacement (0 = maintien) */
 
