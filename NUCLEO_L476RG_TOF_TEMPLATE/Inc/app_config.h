@@ -17,7 +17,7 @@
 #define APP_MODE_NANOEDGE  1   /* Reconnaissance par la librairie NanoEdge générée                    */
 
 #ifndef APP_MODE
-#define APP_MODE           APP_MODE_DATALOG
+#define APP_MODE           APP_MODE_NANOEDGE
 #endif
 #if (APP_MODE != APP_MODE_DATALOG) && (APP_MODE != APP_MODE_NANOEDGE)
 #error APP_MODE doit valoir 0 (collecte) ou 1 (NanoEdge)
@@ -57,6 +57,8 @@
 /* ------------------------------------------------------------------------- */
 /* Décision (src/decision.c)                                                 */
 /* ------------------------------------------------------------------------- */
-#define DECISION_MIN_CONFIDENCE 0.60f             /* en dessous : « pas reconnu »                */
+#define DECISION_MIN_CONFIDENCE 0.75f             /* en dessous : « pas reconnu »                */
+#define DECISION_MIN_MARGIN     0.25f             /* écart mini entre 1re et 2e probabilité      */
+#define DECISION_COOLDOWN_MS    700u              /* délai mini après un geste accepté (ms)      */
 
 #endif /* APP_CONFIG_H */

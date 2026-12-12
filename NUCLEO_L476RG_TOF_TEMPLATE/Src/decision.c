@@ -1,14 +1,17 @@
 /**
- * decision.c - Ce que fait la carte : version GESTES (voir decision.h et PARCOURS_GESTES.md)
+ * decision.c - Gesture recognition output for the 7-class ToF lock model.
  *
- * Pour chaque geste reconnu, deux lignes :
- *   @GESTE,droite,93,nanoedge,trames=9      pour les programmes (telecommande.py, simu_vol.py)
- *     >>> DROITE (93%)                       pour l'humain
- * « ? » si NanoEdge hésite (probabilité < DECISION_MIN_CONFIDENCE).
- * À chaque trame, la position de la main (pour la grille de telecommande.py et le simulateur) :
- *   @MAIN,62,48,175,9                        x, y (0..100), distance (mm), nombre de zones
- *   @MAIN,-                                  la main vient de quitter le champ
- * LED LD2 : allumée tant que la main est vue. Bouton B1 ou touche h : compteurs de gestes.
+ * Classes (loaded from NanoEdgeAI.h / libneai.a):
+ *   PUSH, UP, DOWN, DIAGONAL_UPPER_RIGHT, DIAGONAL_UPPER_LEFT,
+ *   DIAGONAL_DOWN_RIGHT, DIAGONAL_DOWN_LEFT
+ *
+ * Serial output (115200 baud):
+ *   - Recognized gesture (>= DECISION_MIN_CONFIDENCE, Top-1/Top-2 gap >= DECISION_MIN_MARGIN,
+ *     outside DECISION_COOLDOWN_MS): prints ONLY the class name, e.g.
+ *       DIAGONAL_UPPER_RIGHT\r\n
+ *   - Rejected / cooldown gesture: diagnostic `#` comment line (ignored by PC app).
+ *   - LED LD2: lit while a hand is detected and ready (off during post-gesture cooldown).
+ *   - Blue button B1 or key 'h': prints gesture counters as a `#` comment line.
  */
 #include "decision.h"
 #include "app_config.h"
@@ -19,10 +22,19 @@
 
 #define MAX_CLASSES 16
 
-static uint32_t compteurs[MAX_CLASSES + 1];   /* un par classe, + les « ? » */
+static uint32_t compteurs[MAX_CLASSES + 1];   /* one per class, plus rejected '?' */
+static uint32_t last_accepted_ms;
+static int      has_accepted;
+
+static int in_cooldown(uint32_t now)
+{
+    return has_accepted && ((now - last_accepted_ms) < DECISION_COOLDOWN_MS);
+}
 
 void decision_init(void)
 {
+    has_accepted = 0;
+    last_accepted_ms = 0u;
     uart_puts("# Gestes reconnus :");
     for (int k = 0; k < tof_ai_class_count(); k++) {
         uart_puts(" ");
@@ -33,53 +45,47 @@ void decision_init(void)
 
 void decision_on_result(int best, const float *probs, int n)
 {
-    (void)n;
-    int sur = (best >= 0) && (probs[best] >= DECISION_MIN_CONFIDENCE);
-    const char *nom = sur ? tof_ai_class_name(best) : "?";
-    int pct = (best >= 0) ? (int)(probs[best] * 100.0f + 0.5f) : 0;
+    uint32_t now = HAL_GetTick();
+    if (in_cooldown(now)) {
+        uart_puts("# cooldown\r\n");
+        return;
+    }
+
+    float p_best = (best >= 0 && best < n) ? probs[best] : 0.0f;
+    float p_second = 0.0f;
+    for (int k = 0; k < n; k++) {
+        if (k != best && probs[k] > p_second) {
+            p_second = probs[k];
+        }
+    }
+    float margin = p_best - p_second;
+    int sur = (best >= 0 && best < n)
+              && (p_best >= DECISION_MIN_CONFIDENCE)
+              && (margin >= DECISION_MIN_MARGIN);
+
+    int pct = (int)(p_best * 100.0f + 0.5f);
+    int margin_pct = (margin > 0.0f) ? (int)(margin * 100.0f + 0.5f) : 0;
 
     compteurs[(sur && best < MAX_CLASSES) ? best : MAX_CLASSES]++;
-    uart_puts("@GESTE,");                   /* ligne pour les programmes */
-    uart_puts(nom);
-    uart_puts(",");
-    uart_put_int(pct);
-    uart_puts(",nanoedge,trames=");
-    uart_put_int(signal_last_frames());
-    uart_puts("\r\n");
-    uart_puts("  >>> ");                    /* ligne pour l'humain */
     if (sur) {
-        for (const char *c = nom; *c; c++) {
-            char m[2] = {(*c >= 'a' && *c <= 'z') ? (char)(*c - 32) : *c, '\0'};
-            uart_puts(m);
-        }
+        last_accepted_ms = now;
+        has_accepted = 1;
+        uart_puts(tof_ai_class_name(best));
+        uart_puts("\r\n");
     } else {
-        uart_puts("? (pas sur)");
+        uart_puts("# ? (");
+        uart_put_int(pct);
+        uart_puts("%, margin ");
+        uart_put_int(margin_pct);
+        uart_puts("%)\r\n");
     }
-    uart_puts(" (");
-    uart_put_int(pct);
-    uart_puts("%)\r\n");
 }
 
 void decision_on_frame(const tof_frame_t *f)
 {
-    static int etait_la;
     float x, y, d;
     int zones = signal_hand(f, &x, &y, &d);
-    int la = (zones >= SIGNAL_MIN_ZONES);
-    if (la) {
-        uart_puts("@MAIN,");
-        uart_put_int((int32_t)(x + 0.5f));
-        uart_puts(",");
-        uart_put_int((int32_t)(y + 0.5f));
-        uart_puts(",");
-        uart_put_int((int32_t)(d + 0.5f));
-        uart_puts(",");
-        uart_put_int(zones);
-        uart_puts("\r\n");
-    } else if (etait_la) {
-        uart_puts("@MAIN,-\r\n");
-    }
-    etait_la = la;
+    int la = (zones >= SIGNAL_MIN_ZONES) && !in_cooldown(HAL_GetTick());
     HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, la ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 

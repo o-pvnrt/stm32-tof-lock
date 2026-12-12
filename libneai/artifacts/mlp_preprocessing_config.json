@@ -1,0 +1,14 @@
+[
+  {
+    "pooling": {
+      "strategy": "mean",
+      "output_percentage": 100,
+      "n_windows": 1
+    }
+  },
+  {
+    "normalize": {
+      "method": "zscore"
+    }
+  }
+]

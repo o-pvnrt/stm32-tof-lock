@@ -35,7 +35,7 @@ provided that the following conditions are met:
 #include <stdint.h>
 
 /* NEAI ID */
-#define NEAI_ID "6b1d07dbfa0467884366a67b"
+#define NEAI_ID "6b1d2f1efa0467884366a8f1"
 
 /* Input signal configuration */
 #define NEAI_INPUT_SIGNAL_LENGTH 32
@@ -43,7 +43,7 @@ provided that the following conditions are met:
 
 
 /* Classification configuration */
-#define NEAI_NUMBER_OF_CLASSES 5
+#define NEAI_NUMBER_OF_CLASSES 7
 
 /* NEAI State Enum */
 enum neai_state {

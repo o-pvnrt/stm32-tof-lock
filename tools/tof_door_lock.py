@@ -3,7 +3,7 @@
 tof_door_lock.py - 3-Door Gesture Lock interface (Tkinter).
 
 Reads recognized gesture class names from the serial port and unlocks three smoothly animated
-doors, each protected by its own 5-gesture sequence (sliding-window matching across all 3 doors).
+doors, each protected by its own 3-gesture sequence (sliding-window matching across all 3 doors).
 
 Accepted serial line formats (case-insensitive):
   - Bare class name:          LEFT
@@ -38,12 +38,8 @@ except ImportError:
 # --------------------------------------------------------------------------- #
 DEFAULT_CLASSES = [
     "PUSH",
-    "LEFT",
-    "RIGHT",
     "UP",
     "DOWN",
-    "CIRCLE_TO_THE_RIGHT",
-    "CIRCLE_TO_THE_LEFT",
     "DIAGONAL_UPPER_RIGHT",
     "DIAGONAL_UPPER_LEFT",
     "DIAGONAL_DOWN_RIGHT",
@@ -52,19 +48,15 @@ DEFAULT_CLASSES = [
 
 GESTURE_META = {
     "PUSH":                 ("◉", "Push"),
-    "LEFT":                 ("←", "Left"),
-    "RIGHT":                ("→", "Right"),
     "UP":                   ("↑", "Up"),
     "DOWN":                 ("↓", "Down"),
-    "CIRCLE_TO_THE_RIGHT":  ("↻", "Circle R"),
-    "CIRCLE_TO_THE_LEFT":   ("↺", "Circle L"),
     "DIAGONAL_UPPER_RIGHT": ("↗", "Diag UR"),
     "DIAGONAL_UPPER_LEFT":  ("↖", "Diag UL"),
     "DIAGONAL_DOWN_RIGHT":  ("↘", "Diag DR"),
     "DIAGONAL_DOWN_LEFT":   ("↙", "Diag DL"),
 }
 
-SEQ_LEN = 5
+SEQ_LEN = 3
 NUM_DOORS = 3
 BAUDS = ["115200", "9600", "230400", "460800", "921600"]
 
@@ -270,7 +262,7 @@ def matched_prefix_length(window, sequence):
 # Minimalist Smooth Animated Door Card                                        #
 # --------------------------------------------------------------------------- #
 class DoorWidget(tk.Frame):
-    """Clean, smooth animated door card with minimalist geometry and 5-step sequence strip."""
+    """Clean, smooth animated door card with minimalist geometry and 3-step sequence strip."""
 
     CANVAS_W = 268
     CANVAS_H = 256
@@ -1125,7 +1117,7 @@ class DoorLockApp(tk.Tk):
 
         btn_grid = tk.Frame(sim, bg=WHITE)
         btn_grid.pack(fill="x")
-        cols = 6
+        cols = len(self.classes)
         for idx, cls_name in enumerate(self.classes):
             r, c = divmod(idx, cols)
             btn = ttk.Button(
