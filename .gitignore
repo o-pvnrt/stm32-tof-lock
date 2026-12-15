@@ -34,12 +34,6 @@ objects.mk
 sources.mk
 subdir.mk
 
-# Host C test build outputs (tests/Makefile)
-tests/test_host
-tests/build_ex/
-tests/build_pfc/
-tests/build_sen/
-
 # Python caches, demo outputs & virtual environments
 __pycache__/
 *.py[cod]
@@ -48,6 +42,7 @@ __pycache__/
 venv/
 .pytest_cache/
 tools/demo/
+data/demo/
 
 # Other editors / IDEs & temporary files
 .vscode/

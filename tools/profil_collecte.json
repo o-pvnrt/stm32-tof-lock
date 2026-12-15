@@ -1,11 +1,8 @@
 {
-  "nom": "Gestes (gabarit ToF)",
+  "nom": "STM32 ToF Gesture Lock",
   "classes": [
     "PUSH",
-    "UP",
     "DOWN",
-    "DIAGONAL_UPPER_RIGHT",
-    "DIAGONAL_UPPER_LEFT",
     "DIAGONAL_DOWN_RIGHT",
     "DIAGONAL_DOWN_LEFT"
   ],
@@ -25,17 +22,14 @@
   "valeur_max": 100,
   "par_passe": 30,
   "bauds": 115200,
-  "dossier": ".",
+  "dossier": "../data",
   "attente": "En attente",
   "conseil": {
     "PUSH": "Move your hand above the sensor, push down toward it, then pull back up and exit without moving sideways.",
-    "UP": "Swipe upward across the sensor: enter from the bottom, cross the field, and exit at the top.",
     "DOWN": "Swipe downward across the sensor: enter from the top, cross the field, and exit at the bottom.",
-    "DIAGONAL_UPPER_RIGHT": "Swipe diagonally from bottom-left to top-right across the sensor, then exit.",
-    "DIAGONAL_UPPER_LEFT": "Swipe diagonally from bottom-right to top-left across the sensor, then exit.",
     "DIAGONAL_DOWN_RIGHT": "Swipe diagonally from top-left to bottom-right across the sensor, then exit.",
     "DIAGONAL_DOWN_LEFT": "Swipe diagonally from top-right to bottom-left across the sensor, then exit."
   },
-  "import": "projet N-Class classification, capteur Generic avec 4 axes (32 points par axe) : un fichier par classe, en gardant les noms des fichiers.",
+  "import": "NanoEdge AI Studio: N-Class classification, Generic sensor with 4 axes (32 points per axis), one CSV file per class.",
   "demo_signaux_par_s": 1
 }

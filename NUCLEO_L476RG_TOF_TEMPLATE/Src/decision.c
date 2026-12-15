@@ -2,8 +2,7 @@
  * decision.c - Gesture recognition output and SG90 servo lock control (TIM3_CH1 on PC6).
  *
  * Classes (loaded from NanoEdgeAI.h / libneai.a):
- *   PUSH, UP, DOWN, DIAGONAL_UPPER_RIGHT, DIAGONAL_UPPER_LEFT,
- *   DIAGONAL_DOWN_RIGHT, DIAGONAL_DOWN_LEFT
+ *   PUSH, DOWN, DIAGONAL_DOWN_RIGHT, DIAGONAL_DOWN_LEFT
  *
  * Serial output (115200 baud):
  *   - Recognized gesture (>= DECISION_MIN_CONFIDENCE, Top-1/Top-2 gap >= DECISION_MIN_MARGIN,
